@@ -55,9 +55,14 @@ export function DayShareDialog({ records, categories, entities, date, demo, now,
     } catch { setMessage('浏览器未允许复制图片。可以点“保存 PNG”，再把图片发给朋友。') }
     finally { setCopying(false) }
   }
-  return <dialog ref={dialog} className="day-share-dialog" aria-labelledby="day-share-title" onCancel={e => { e.preventDefault(); onClose() }} onClick={e => { if (e.target === dialog.current) onClose() }}>
+  function dismiss() {
+    // Release focus and remove the private preview in the same interaction.
+    dialog.current?.close()
+    onClose()
+  }
+  return <dialog ref={dialog} className="day-share-dialog" aria-labelledby="day-share-title" onCancel={e => { e.preventDefault(); dismiss() }} onClick={e => { if (e.target === dialog.current) dismiss() }}>
     <div className="day-share-shell">
-      <header className="day-share-heading"><div><p className="eyebrow">A DAY TO SHARE</p><h2 id="day-share-title">分享这一天</h2><p>{date} · {privateShare ? '隐私分享 · 仅公开所选' : demo ? '示例日程' : options.range === 'from-six' ? model.rangeLabel : '当天全部已保存记录'} · {model.count} 条</p></div><button autoFocus type="button" className="share-close" aria-label="关闭分享预览" onClick={onClose}>×</button></header>
+      <header className="day-share-heading"><div><p className="eyebrow">A DAY TO SHARE</p><h2 id="day-share-title">分享这一天</h2><p>{date} · {privateShare ? '隐私分享 · 仅公开所选' : demo ? '示例日程' : options.range === 'from-six' ? model.rangeLabel : '当天全部已保存记录'} · {model.count} 条</p></div><button autoFocus type="button" className="share-close" aria-label="关闭分享预览" onClick={dismiss}>×</button></header>
       <div className="day-share-body">
         <div className="day-share-preview" aria-busy={!current && !error}>
           {current ? <img src={current.url} width={current.width} height={current.height} alt={`${date} ${privateShare ? '隐私分享预览，仅公开' : '日程分享预览，'}${model.count}条记录，${privateShare ? '公开' : '记录'}覆盖${model.covered}分钟，活动累计${model.total}分钟，并行${model.parallel}分钟`} /> : <div><p role="status">{error || '正在生成图片…'}</p>{error && <button className="soft-button" onClick={() => setAttempt(a => a + 1)}>重新生成</button>}</div>}

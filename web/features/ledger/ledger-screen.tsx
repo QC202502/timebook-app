@@ -1,21 +1,24 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
-import { CATEGORIES, activityTitle, activityInput, activityFields, applyCategoryAction, secondaryIdsOf, secondaryNames, sameSecondaries, addDays, categoryOf, visiblePrimaryCategories, clock, demoRecords, duration, isFuture, layoutFilledBlocks, maxConcurrentActivities, MAX_CONCURRENT_ACTIVITIES, parseTimeInput, recordsForDay, shanghaiNow, summarize, toCsv, validDate, validRecord, type Category, type CategoryId, type Change, type LedgerRecord, type Snapshot } from '@/shared/lib/ledger-v2'
+import { useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { CATEGORIES, activityTitle, activityInput, activityFields, applyCategoryAction, secondaryIdsOf, secondaryNames, sameSecondaries, addDays, categoryOf, visiblePrimaryCategories, clock, demoRecords, duration, isFuture, maxConcurrentActivities, MAX_CONCURRENT_ACTIVITIES, parseTimeInput, recordsForDay, shanghaiNow, summarize, toCsv, validDate, validRecord, type Category, type CategoryId, type Change, type LedgerRecord, type Snapshot } from '@/shared/lib/ledger-v2'
 
 import { CategoryManager } from './category-manager'
 import { ProtectionPanel } from './protection-panel'
 import { OverlapNotice } from './overlap-notice'
 import { inferDayPatch, entryOverlap, duplicateActivities } from '@/shared/lib/entry-feedback'
 import { categoriesByFrequency } from '@/shared/lib/category-frequency'
-import { ActivityBlock } from './activity-block'
+import { FeedbackToast } from './feedback-toast'
+import { DayRecordRows } from './day-record-rows'
+import { TimelineHours, HOUR_ROW_HEIGHT } from './timeline-hours'
 import { CategoryTimeGrid } from './category-time-grid'
 import { DayShareDialog } from './day-share-dialog'
 import { TimeInput } from './time-input'
 import { StatisticsPanel } from './collaboration-statistics'
 import { resolvePeople } from '@/shared/lib/people-input'
 import { emptyCollaboration, emptyContext, applyCollaboration, inverseCollaboration } from '@/shared/lib/collaboration'
-import { useTimelineDrag } from './use-timeline-drag'
+import { LedgerNavigation } from './ledger-navigation'
+import { scrollBehavior } from './motion'
 import { replacementNeedsConfirmation } from '@/shared/lib/record-edit'
 import { changeQuickDraft, prefill, prefillNewEntry, parallelChoices, parallelSpan, quickPreferences, DEFAULT_QUICK_PREFERENCES, type QuickContext, type QuickPreferences, type ParallelChoice } from '@/shared/lib/quick-input'
 import { QuickSettings } from './quick-input-controls'
@@ -28,7 +31,6 @@ import type { UsageDetails } from '@/shared/lib/quick-usage'
 
 type Draft = EntryDraft
 const newId = () => crypto.randomUUID()
-const HOUR_ROW_HEIGHT = 72
 const titleDate = (date: string) => new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long', timeZone: 'UTC' }).format(new Date(date + 'T12:00:00Z'))
 function draftFor(date: string, start = 540, end = 570): Draft {
   return { id: '', entryKey: newId(), date, start: clock(start), end: clock(end % 1440), nextDay: end >= 1440, category: 'work', context: emptyContext(), secondaryIds: [], activity: '', project: '', note: '', approximate: false }
@@ -173,7 +175,7 @@ export function LedgerScreen() {
   const stats = useMemo(() => summarize(records, date, 1440, categories), [records, date, categories])
   const elapsedStats = useMemo(() => summarize(records, date, limit, categories), [records, date, limit, categories])
   const futureCount = demo ? 0 : daily.filter(r => isFuture({ ...r, date }, now)).length
-  const visible = daily.filter(r => filter === 'all' || r.category === filter || secondaryIdsOf(r).includes(filter) || (!secondaryIdsOf(r).length && filter === r.category + ':unset'))
+  const visible = useMemo(() => daily.filter(r => filter === 'all' || r.category === filter || secondaryIdsOf(r).includes(filter) || (!secondaryIdsOf(r).length && filter === r.category + ':unset')), [daily, filter])
   const parsedStart = parseTimeInput(draft.start), parsedEnd = parseTimeInput(draft.end) + (draft.nextDay ? 1440 : 0)
   const draftDuration = parsedEnd - parsedStart
   const validSpan = Number.isFinite(draftDuration) && draftDuration > 0 && draftDuration <= 1440 && parsedStart < 1440
@@ -227,10 +229,23 @@ export function LedgerScreen() {
   useEffect(() => { setReviewing(false) }, [editing, date, demo])
   const draftReviewKey = JSON.stringify({ ...draft, id: undefined })
   useEffect(() => { setDuplicateReview(null) }, [draftReviewKey, companions, editing, date, demo, records])
-  useEffect(() => { if (duplicateReview) duplicateRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, [duplicateReview])
-  useEffect(() => { if (reviewing) reviewRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }) }, [reviewing])
-  const startDrag = useTimelineDrag({ scroll, enabled: ready && tab === 'timeline' && !busy && (demo || !loading), selection, onPreview: setSelection,
-    onCreate: span => { if (lock.current) return; usage.begin('create', 'drag'); editorActive.current = true; form.current?.focus({ preventScroll: true }); setDraft({ ...freshDraft(date, span.start, span.end), id: newId() }); setCompanions([]); setEditing(null); setSelection(span); setReviewing(false); setError('') }, onEdit: selectRecord })
+  useEffect(() => { if (duplicateReview) duplicateRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' }) }, [duplicateReview])
+  useEffect(() => { if (reviewing) reviewRef.current?.scrollIntoView({ behavior: scrollBehavior(), block: 'center' }) }, [reviewing])
+  const editAction = useRef(selectRecord)
+  useLayoutEffect(() => { editAction.current = selectRecord })
+  const editRow = useCallback((id: string) => editAction.current(id), [])
+  function createFromTimeline(span: { start: number; end: number }) {
+    if (lock.current) return
+    usage.begin('create', 'drag')
+    editorActive.current = true
+    form.current?.focus({ preventScroll: true })
+    setDraft({ ...freshDraft(date, span.start, span.end), id: newId() })
+    setCompanions([])
+    setEditing(null)
+    setSelection(span)
+    setReviewing(false)
+    setError('')
+  }
 
   useEffect(() => {
     setDraft(d => {
@@ -372,16 +387,16 @@ export function LedgerScreen() {
       const viewport = scroll.current
       if (!viewport) return
       const hour = demo ? 12 : Math.floor(now.minute / 60)
-      viewport.scrollTo({ top: Math.max(0, hour * HOUR_ROW_HEIGHT - viewport.clientHeight / 3), behavior: 'smooth' })
+      viewport.scrollTo({ top: Math.max(0, hour * HOUR_ROW_HEIGHT - viewport.clientHeight / 3), behavior: scrollBehavior() })
     })
   }
 
   return <div className={`ledger-shell${tab === 'timeline' ? ' timeline-page' : ''}`}>
     <header className="app-header">
       <a className="brand" href="/today" aria-label="时间账本首页"><span className="brand-mark"><i /><i /><i /><i /></span><span>时间账本<small>TIME LEDGER</small></span></a>
-      <nav aria-label="主导航"><button className={tab === 'timeline' ? 'nav-active' : ''} onClick={() => setTab('timeline')}>时间轴</button><button className={tab === 'stats' ? 'nav-active' : ''} onClick={() => setTab('stats')}>时间统计</button><button className={tab === 'categories' ? 'nav-active' : ''} onClick={() => setTab('categories')}>分类管理</button></nav>
+      <LedgerNavigation current={tab}><button aria-current={tab === 'timeline' ? 'page' : undefined} className={tab === 'timeline' ? 'nav-active' : ''} onClick={() => setTab('timeline')}>时间轴</button><button aria-current={tab === 'stats' ? 'page' : undefined} className={tab === 'stats' ? 'nav-active' : ''} onClick={() => setTab('stats')}>时间统计</button><button aria-current={tab === 'categories' ? 'page' : undefined} className={tab === 'categories' ? 'nav-active' : ''} onClick={() => setTab('categories')}>分类管理</button></LedgerNavigation>
       {tab === 'timeline' && <section className="header-metrics" aria-label={`${date} ${demo ? '示例' : '当天'}统计`}>
-        {[['覆盖', stats.covered, '同一分钟只计一次，按已录入完整区间计算', 'covered'], ['累计', stats.total, '每件活动分别相加，含并行活动', 'total'], ['并行', stats.parallel, '同时两件或三件事的分钟数', 'parallel']].map(([label, value, hint, id]) => <div className="header-metric" key={id} title={`${date} · ${hint}`} aria-label={`${label} ${value} 分钟；${hint}`}><span>{label}</span><div><strong data-testid={`metric-${id}`}>{!demo && loading ? '—' : value}</strong><small>分</small></div></div>)}
+        {[['覆盖', stats.covered, '同一分钟只计一次，按已录入完整区间计算', 'covered'], ['累计', stats.total, '每件活动分别相加，含并行活动', 'total'], ['并行', stats.parallel, '同时两件或三件事的分钟数', 'parallel']].map(([label, value, hint, id]) => <div className="header-metric" key={id} title={`${date} · ${hint}`} aria-label={`${label} ${value} 分钟；${hint}`}><span>{label}</span><div><strong className="value-change" key={!demo && loading ? 'loading' : value} data-testid={`metric-${id}`}>{!demo && loading ? '—' : value}</strong><small>分</small></div></div>)}
         <div className="header-metric" title={demo ? '示例不会写进正式账本' : date === now.date ? `截至 ${clock(now.minute)}，未记录 ${duration(elapsedStats.unrecorded)}` : `全天未记录 ${duration(stats.unrecorded)}`}><span>{demo ? '示例' : '记录'}</span><div><strong>{!demo && loading ? '—' : daily.length}</strong><small>条</small></div></div>
       </section>}
       <div className="header-actions"><span className="local-status"><i />{demo ? '示例体验' : loading ? '读取中' : busy ? '保存中' : '本机账本'}</span>{!demo && hasLoaded && snapshot.revision > 0 && <ProtectionPanel revision={snapshot.revision} busy={busy} categories={categories} />}{<button className="soft-button" title="备份全部记录、分类、项目与Codex执行" disabled={busy || (!demo && (loading || !hasLoaded))} onClick={() => void downloadCurrentBackup()}>备份 JSON <span>↗</span></button>}</div>
@@ -396,37 +411,25 @@ export function LedgerScreen() {
         <CategoryManager categories={categories} records={records} busy={busy || (!demo && loading)} demo={demo} onAction={(categoryAction, label) => apply({ upserts: [], deleteIds: [], categoryAction }, label)} />
       </> : tab === 'stats' ? <StatisticsPanel data={collaboration} busy={busy} onSave={apply} records={records} categories={categories} initialDate={date} now={now} demo={demo} loading={!demo && loading} error={error} onRefresh={() => void refresh()} onOpenRecord={id => { const record = records.find(r => r.id === id); if (record) { chooseDate(record.date); selectRecord(id) } }} /> : <><div className="ledger-workspace">
         <div className="timeline-column"><section className="ledger-main">
-          <div className="section-toolbar"><div className="day-control"><button aria-label="前一天" disabled={busy} onClick={() => chooseDate(addDays(date, -1))}>‹</button><label className="date-title"><span>{titleDate(date)}</span><input type="date" aria-label="查看日期" value={date} onChange={e => chooseDate(e.target.value)} /></label><button aria-label="后一天" disabled={busy} onClick={() => chooseDate(addDays(date, 1))}>›</button><button className="today-link" onClick={() => chooseDate(now.date)}>今天</button></div><div className="timeline-actions"><button className="soft-button" disabled={!ready || busy || (!demo && (loading || !hasLoaded))} onClick={() => setSharing(true)}>分享图片 ↗</button><button className="new-button locate-now-button" disabled={busy} onClick={locateNow}>定位{demo ? '示例' : '此刻'} ↓</button></div></div>
+          <div className="section-toolbar"><div className="day-control"><button aria-label="前一天" disabled={busy} onClick={() => chooseDate(addDays(date, -1))}>‹</button><label className="date-title"><span className="value-change" key={date}>{titleDate(date)}</span><input type="date" aria-label="查看日期" value={date} onChange={e => chooseDate(e.target.value)} /></label><button aria-label="后一天" disabled={busy} onClick={() => chooseDate(addDays(date, 1))}>›</button><button className="today-link" onClick={() => chooseDate(now.date)}>今天</button></div><div className="timeline-actions"><button className="soft-button" disabled={!ready || busy || (!demo && (loading || !hasLoaded))} onClick={() => setSharing(true)}>分享图片 ↗</button><button className="new-button locate-now-button" disabled={busy} onClick={locateNow}>定位{demo ? '示例' : '此刻'} ↓</button></div></div>
           <>
             <div className="grid-toolbar"><span>单击编辑 · <b>拖动新增</b>（已有色块上也可以）</span><select aria-label="筛选分类" value={filter} onChange={e => setFilter(e.target.value)}><option value="all">全部分类</option>{displayCategories.map(c => <optgroup key={c.id} label={c.name}><option value={c.id}>{c.name}{c.archived ? '（已归档）' : ''}</option>{c.children.map(child => <option key={child.id} value={child.id}>↳ {child.name}{child.archived ? '（已归档）' : ''}</option>)}<option value={c.id + ':unset'}>↳ 未设二级</option></optgroup>)}</select></div>
             <div className="minute-ruler"><span>小时</span><div>{[0, 15, 30, 45, 60].map(n => <span key={n}>{String(n).padStart(2, '0')}</span>)}</div></div>
-            <div className="timeline-scroll" ref={scroll} aria-label="一天的时间轴">
-              {Array.from({ length: 24 }, (_, hour) => {
-                const start = hour * 60, end = start + 60
-                const blocks = layoutFilledBlocks(visible, start, end)
-                const active = selection && selection.start < end && selection.end > start
-                return <div className="hour-row" key={hour} data-hour={hour}>
-                  <div className="hour-label"><b>{String(hour).padStart(2, '0')}</b><span>:00</span></div>
-                  <div className="hour-track" style={{ height: HOUR_ROW_HEIGHT }} onPointerDown={e => startDrag(e, hour)}>
-                    {active && <div className="selection-block" style={{ left: `${(Math.max(selection!.start, start) - start) / 60 * 100}%`, width: `${(Math.min(selection!.end, end) - Math.max(selection!.start, start)) / 60 * 100}%` }} />}
-                    {blocks.map(({ record: r, start: blockStart, end: blockEnd, slot, slots, showLabel }) => <ActivityBlock key={`${r.id}-${blockStart}`} record={r} categories={categories} selected={editing === r.id} start={blockStart} end={blockEnd} hourStart={start} slot={slot} slots={slots} showLabel={showLabel} onSelect={selectRecord} />)}
-                    {!demo && date === now.date && Math.floor(now.minute / 60) === hour && <div className="now-line" style={{ left: `${now.minute % 60 / 60 * 100}%` }}><i /><span>{clock(now.minute)}</span></div>}
-                  </div>
-                </div>
-              })}
-            </div>
+            <TimelineHours scroll={scroll} records={visible} categories={categories} editing={editing} selection={selection}
+              ready={(ready && (demo || !loading))} enabled={(ready && (demo || !loading)) && !busy} nowMinute={!demo && date === now.date ? now.minute : null}
+              onCreate={createFromTimeline} onEdit={editRow} />
           </>
         </section>
         <CategoryTimeGrid categories={stats.categories} filter={filter} onFilter={setFilter} />
         </div>
         <aside className="side-panel">
-          <form className="entry-panel" data-usage-slot="0" ref={form} tabIndex={-1} style={{ outline: 'none' }}
+          <form className="entry-panel" aria-busy={busy} data-usage-slot="0" ref={form} tabIndex={-1} style={{ outline: 'none' }}
             onCompositionStartCapture={() => { composing.current = true }}
             onCompositionEndCapture={() => { composing.current = false; compositionGuardUntil.current = Date.now() + 100 }}
             onSubmit={e => { e.preventDefault(); if (!composing.current && Date.now() >= compositionGuardUntil.current && Date.now() >= nativeControlGuardUntil.current) void save() }}>
             <div className="panel-heading"><div><p className="eyebrow">{editing ? 'EDIT ACTIVITY' : 'ADD A MOMENT'}</p><h2>{companions.length ? `这段时间 · ${companions.length + 1} 件事` : editing ? '修改这条活动' : '新增一条活动'}</h2></div><span className="duration-badge">{validSpan ? `${draftDuration} 分` : '待填写'}</span></div>
             {original && !companions.length && <div className="editing-origin" aria-label="正在修改的原记录"><span>正在修改</span><strong>{activityTitle(original, categories)}</strong><small>{original.date} · {clock(original.start)}—{original.end >= 1440 ? '次日 ' : ''}{clock(original.end % 1440)} · {duration(original.end - original.start)}</small></div>}
-            {!editing && selection && <p className="new-entry-note">已选 {clock(selection.start)}—{clock(selection.end)} · 将新增一条，已有活动保留。</p>}
+            {!editing && <p className="new-entry-note"><span>{selection ? '已选 ' + clock(selection.start) + '—' + clock(selection.end) : '草稿 ' + draft.start + '—' + draft.end}</span> · {companions.length ? `将新增 ${companions.length + 1} 条活动` : '将新增一条活动'}</p>}
             <fieldset className="entry-fields" disabled={busy || !ready || (!demo && loading)}>
             {draft.date !== date && <p className="field-hint">跨日记录，开始日期为 {draft.date}</p>}
             {companions.length > 0 && <div className="anchor-time-label">本段时间 · 活动 1</div>}
@@ -473,7 +476,7 @@ export function LedgerScreen() {
           </form>
         </aside>
       </div>
-      <section className="records-panel"><div className="records-heading"><div><p className="eyebrow">THE DETAILS</p><h2>当天明细 <span>{visible.length}</span></h2></div><button className="soft-button" onClick={() => download(`时间账本-${demo ? '示例-' : ''}${date}.csv`, toCsv(records.filter(r => visible.some(v => v.id === r.id)), categories), 'text/csv;charset=utf-8')}>导出 CSV ↗</button></div><div className="table-scroll"><table><thead><tr><th>时间</th><th>活动</th><th>分类</th><th>项目 / 对象</th><th>当天时长</th><th /></tr></thead><tbody>{visible.map(r => <tr key={r.id} className={editing === r.id ? 'row-selected' : ''}><td className="mono">{clock(r.start)} <span>—</span> {clock(r.end)}{r.approximate && <em>约</em>}</td><td><i className="record-dot" style={{ background: categoryOf(r.category, categories).color }} />{activityTitle(r, categories)}{r.stage && r.activitySource !== 'category' && <small className="record-secondary">制作阶段 · {r.stage}</small>}</td><td>{categoryOf(r.category, categories).name}<small className="record-secondary">{secondaryNames(r, categories) || '未设二级'}</small></td><td>{r.project || '—'}</td><td>{r.end - r.start} 分钟</td><td><button aria-label={`编辑 ${activityTitle(r, categories)} ${clock(r.start)}`} onClick={() => selectRecord(r.id)}>编辑 ↗</button></td></tr>)}</tbody></table></div>{!visible.length && <div className="empty-message"><b>这一天，还留着空白。</b><p>拖选一段时间，或在右侧输入起止时间，记下第一件事。</p></div>}</section></>}
+      <section className="records-panel"><div className="records-heading"><div><p className="eyebrow">THE DETAILS</p><h2>当天明细 <span>{visible.length}</span></h2></div><button className="soft-button" onClick={() => download(`时间账本-${demo ? '示例-' : ''}${date}.csv`, toCsv(records.filter(r => visible.some(v => v.id === r.id)), categories), 'text/csv;charset=utf-8')}>导出 CSV ↗</button></div><div className="table-scroll"><table><thead><tr><th>时间</th><th>活动</th><th>分类</th><th>项目 / 对象</th><th>当天时长</th><th /></tr></thead><DayRecordRows records={visible} categories={categories} editing={editing} onEdit={editRow} /></table></div>{!visible.length && <div className="empty-message"><b>这一天，还留着空白。</b><p>拖选一段时间，或在右侧输入起止时间，记下第一件事。</p></div>}</section></>}
       {tab === 'timeline' && <section className="timeline-about" aria-label="账本说明与模式">
       <div className="page-heading"><div><p className="eyebrow">YOUR DAY, IN MINUTES</p><h1>把时间，记清楚。</h1><p className="intro">每一段投入，都有自己的位置。一起发生的事，也可以一起记。</p></div><div className="mode-switch" aria-label="账本模式"><button aria-pressed={demo} className={demo ? 'selected' : ''} onClick={() => switchMode(true)}>示例体验</button><button aria-pressed={!demo} className={!demo ? 'selected' : ''} onClick={() => switchMode(false)}>我的记录</button></div></div>
       {demo && <div className="demo-note"><span><b>示例的一天</b>　可以随意添加、修改，体验分钟记录与并行活动。</span><button onClick={() => switchMode(false)}>开始我的记录 →</button></div>}
@@ -483,6 +486,15 @@ export function LedgerScreen() {
       {tab === 'stats' && <section className="statistics-about"><div className="page-heading page-heading--statistics"><h1>时间，花在哪里。</h1><div className="mode-switch" aria-label="账本模式"><button aria-pressed={demo} className={demo ? 'selected' : ''} onClick={() => switchMode(true)}>示例体验</button><button aria-pressed={!demo} className={!demo ? 'selected' : ''} onClick={() => switchMode(false)}>我的记录</button></div></div></section>}
     </main>
     {sharing && <DayShareDialog records={records} categories={categories} entities={collaboration.entities} date={date} demo={demo} now={now} onClose={() => setSharing(false)} />}
-    {(toast || undo) && <div className="toast" role="status"><span>{toast || '上一步操作可撤销'}</span>{undo && <button disabled={busy} onClick={async () => { const ticket = undoUsage.current; if (ticket) usage.recorder.undo(undefined, ticket); const ok = await apply(undo, '已撤销', true); if (ticket) usage.recorder.undo(ok ? 'success' : 'failed', ticket); if (ok && tab === 'timeline') newEntry(false) }}>撤销</button>}<button aria-label="关闭提示" onClick={() => { setToast(''); setUndo(null) }}>×</button></div>}
+    <FeedbackToast message={toast} canUndo={!!undo} busy={busy}
+      onDismiss={() => { setToast(''); setUndo(null) }}
+      onUndo={async () => {
+        if (!undo) return
+        const ticket = undoUsage.current
+        if (ticket) usage.recorder.undo(undefined, ticket)
+        const ok = await apply(undo, '已撤销', true)
+        if (ticket) usage.recorder.undo(ok ? 'success' : 'failed', ticket)
+        if (ok && tab === 'timeline') newEntry(false)
+      }} />
   </div>
 }

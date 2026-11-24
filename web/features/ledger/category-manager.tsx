@@ -1,6 +1,7 @@
 'use client'
 
-import { useState } from 'react'
+import { useCategoryReorder } from './use-category-reorder'
+import { useMemo, useState } from 'react'
 import { secondaryIdsOf, visiblePrimaryCategories, type Category, type CategoryAction, type LedgerRecord } from '@/shared/lib/ledger-v2'
 
 type Props = { categories: Category[]; records: LedgerRecord[]; busy: boolean; demo: boolean; onAction: (action: CategoryAction, label: string) => Promise<boolean> }
@@ -19,15 +20,27 @@ export function CategoryManager({ categories, records, busy, demo, onAction }: P
   const affected = merging ? records.filter(r => merging.level === 'primary' ? r.category === merging.sourceId : secondaryIdsOf(r).includes(merging.sourceId)).length : 0
   const mergeTargets = merging?.level === 'primary' ? active.map(c => ({ id: c.id, label: c.name })) : active.flatMap(c => c.children.filter(s => !s.archived).map(s => ({ id: s.id, label: `${c.name} / ${s.name}` })))
   const startMerge = (sourceId: string, name: string, level: 'primary' | 'secondary') => { setMerging({ sourceId, name, level }); setTargetId(''); setSecondary(null) }
-  const count = (id: string, child = false) => records.filter(r => child ? secondaryIdsOf(r).includes(id) : r.category === id).length
+  const counts = useMemo(() => {
+    const primary = new Map<string, number>(), secondary = new Map<string, number>()
+    for (const record of records) {
+      primary.set(record.category, (primary.get(record.category) ?? 0) + 1)
+      for (const id of new Set(secondaryIdsOf(record))) secondary.set(id, (secondary.get(id) ?? 0) + 1)
+    }
+    return { primary, secondary }
+  }, [records])
+  const count = (id: string, child = false) => (child ? counts.secondary : counts.primary).get(id) ?? 0
   const primaryList = sortBy === 'frequency' ? [...listedCategories].sort((a, b) => count(b.id) - count(a.id)) : listedCategories
   const secondaryList = sortBy === 'frequency' ? [...current.children].sort((a, b) => count(b.id, true) - count(a.id, true)) : current.children
-  const move = (id: string, direction: -1 | 1) => void onAction({ type: 'reorder', id, direction }, '分类顺序已更新')
+  const reorder = useCategoryReorder(JSON.stringify([sortBy, primaryList.map(c => c.id), secondaryList.map(c => c.id)]))
+  function move(id: string, direction: -1 | 1) {
+    reorder.capture()
+    void onAction({ type: 'reorder', id, direction }, '分类顺序已更新')
+  }
 
   return <section className="category-manager" aria-label="分类管理工作台">
-    <div className="manager-heading"><div><p className="eyebrow">MAKE ROOM FOR YOUR LIFE</p><h2>按你的生活，整理分类。</h2><p>名称与颜色会同步到记录和统计。活动文字、时间与时长保持原样。</p></div><div className="manager-tools"><span className="manager-badge">{demo ? '示例分类 · 可随意试' : '全部日期共用一套分类'}</span><div className="category-sort" role="group" aria-label="分类排序方式"><button type="button" aria-pressed={sortBy === 'frequency'} onClick={() => setSortBy('frequency')}>按记录次数</button><button type="button" aria-pressed={sortBy === 'manual'} onClick={() => setSortBy('manual')}>手动排序</button></div></div></div>
+    <div className="manager-heading"><div><p className="eyebrow">MAKE ROOM FOR YOUR LIFE</p><h2>按你的生活，整理分类。</h2><p>名称与颜色会同步到记录和统计。活动文字、时间与时长保持原样。</p></div><div className="manager-tools"><span className="manager-badge">{demo ? '示例分类 · 可随意试' : '全部日期共用一套分类'}</span><div className="category-sort" role="group" aria-label="分类排序方式"><button type="button" aria-pressed={sortBy === 'frequency'} onClick={() => { reorder.capture(); setSortBy('frequency') }}>按记录次数</button><button type="button" aria-pressed={sortBy === 'manual'} onClick={() => { reorder.capture(); setSortBy('manual') }}>手动排序</button></div></div></div>
     <fieldset disabled={busy} className="manager-fieldset">
-      <div className="category-columns">
+      <div className="category-columns" ref={reorder.list}>
         <div className="primary-list">
           <div className="list-heading"><h3>一级分类 <small>{listedCategories.length}</small></h3><button onClick={() => setAddingPrimary(v => !v)}>＋ 新增一级</button></div>
           {addingPrimary && <form className="category-inline-form" onSubmit={async e => {
@@ -41,7 +54,7 @@ export function CategoryManager({ categories, records, busy, demo, onAction }: P
           <p className="manager-footnote">{sortBy === 'frequency' ? '按全部历史记录次数排列，同次数沿用手动顺序。' : '用 ↑ ↓ 调整自定义顺序，作为同次数时的排序依据。'}归档分类仍可在这里找到。</p>
         </div>
         {listedCategories.length > 0 ? <div className="category-detail">
-          <div className="detail-heading"><span className="category-color-block" style={{ background: current.color }} /><div><p className="eyebrow">一级分类</p><h3>{current.name}{current.archived && <small>已归档</small>}</h3></div><span className="record-count">{count(current.id)} 条历史记录</span></div>
+          <div className="detail-heading" key={current.id}><span className="category-color-block" style={{ background: current.color }} /><div><p className="eyebrow">一级分类</p><h3>{current.name}{current.archived && <small>已归档</small>}</h3></div><span className="record-count">{count(current.id)} 条历史记录</span></div>
           <form className="primary-edit-form" key={current.id} onSubmit={async e => {
             e.preventDefault(); const data = new FormData(e.currentTarget)
             if (await onAction({ type: 'save-primary', id: current.id, name: String(data.get('name')).trim(), color: String(data.get('color')) }, '一级分类已更新，历史记录同步显示')) setPrimaryDraft(null)

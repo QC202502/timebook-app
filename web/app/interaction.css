@@ -1,0 +1,139 @@
+:root {
+  --feedback-time: 100ms;
+  --reveal-time: 160ms;
+  --settle: cubic-bezier(.2, .8, .2, 1);
+  color-scheme: light;
+}
+html { scrollbar-gutter: stable; }
+.ledger-navigation { position: relative; }
+.app-header .ledger-navigation[data-measured] button { border-bottom-color: transparent; }
+.ledger-navigation[data-measured]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  height: 2px;
+  background: var(--green);
+  pointer-events: none;
+  transform-origin: left;
+  transform: translateX(var(--nav-left)) scaleX(var(--nav-width));
+}
+.rank-row > i > b { width: 100%; transform-origin: left; }
+.value-change, .disclosure-arrow { display: inline-block; }
+.header-metric, .collab-metrics strong, .date-title, .duration-badge { font-variant-numeric: tabular-nums; }
+[aria-expanded="true"] > .disclosure-arrow { transform: rotate(180deg); }
+.ledger-workspace > *, .timeline-column, .side-panel, .records-panel, .table-scroll { min-width: 0; }
+.ledger-shell :focus-visible, dialog :focus-visible { outline-color: var(--green); }
+button:disabled { cursor: default; }
+.toast { bottom: max(16px, env(safe-area-inset-bottom)); }
+.toast[data-open="false"] { visibility: hidden; opacity: 0; translate: 0 4px; pointer-events: none; }
+@media (max-width: 760px) {
+  .ledger-workspace { grid-template-columns: minmax(0, 1fr); }
+  .section-toolbar, .grid-toolbar, .daily-record-toolbar, .entry-clipboard { flex-wrap: wrap; }
+  .day-share-preview { min-height: min(32dvh, 240px); }
+  .toast { bottom: calc(58px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 440px) {
+  .ledger-shell { padding-inline: 12px; }
+  .app-header, .timeline-page .app-header { height: auto; min-height: 0; flex-wrap: wrap; gap: 0 12px; padding-top: 8px; }
+  .app-header nav, .timeline-page .app-header nav { min-height: 44px; gap: 10px; }
+  .timeline-page .header-metrics { gap: 6px; }
+  .category-field > div { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  button, .time-control-body {
+    transition: background-color var(--feedback-time), color var(--feedback-time), border-color var(--feedback-time);
+  }
+  .rank-row > i > b, .ledger-navigation::after, .disclosure-arrow { transition: transform var(--reveal-time) var(--settle); }
+  :is(.soft-button,.new-button,.save-button,.primary-button,.quick-chips button,.secondary-options button,.trend-chips button) {
+    transition: transform var(--feedback-time) var(--settle), background-color var(--feedback-time), color var(--feedback-time), border-color var(--feedback-time);
+  }
+  :is(.soft-button,.new-button,.save-button,.primary-button,.quick-chips button,.secondary-options button,.trend-chips button):enabled:active {
+    transform: translateY(1px);
+    transition-duration: 45ms;
+  }
+  /* Local entrances only. Leave the timeline, input geometry and long lists at rest. */
+  :is(.section-toolbar,.statistics-controls,.manager-heading,.daily-record-toolbar,
+      .category-inline-form,.secondary-edit-form,.merge-form,.detail-heading,.active-activity-heading,.parallel-picker-heading,.trend-heading,.protection-preview > h3,
+      .trend-options,.trend-detail > .trend-heading,.replacement-review,.error-message,.daily-record-notice) {
+    animation: reveal-nearby var(--reveal-time) var(--settle);
+  }
+  .activity-tooltip, .trend-plot-panel svg, .value-change { animation: clarify var(--feedback-time) ease-out; }
+  .toast { transition: opacity var(--feedback-time), translate var(--reveal-time) var(--settle), visibility 0s; }
+  .toast[data-open="false"] { transition-delay: 0s, 0s, var(--reveal-time); }
+  dialog[open] {
+    opacity: 1;
+    transform: translateY(0);
+    transition: opacity var(--reveal-time) var(--settle), transform var(--reveal-time) var(--settle);
+  }
+  dialog[open]::backdrop { transition: opacity var(--reveal-time) ease-out; }
+  @starting-style {
+    dialog[open] { opacity: 0; transform: translateY(6px); }
+    dialog[open]::backdrop { opacity: 0; }
+  }
+  /* Native close releases the focus trap immediately. The persistent safety sheet
+     can finish its exit in browsers with discrete top-layer transitions. */
+  @supports (transition-behavior: allow-discrete) {
+    .protection-dialog {
+      opacity: 0;
+      transform: translateY(3px);
+      transition: opacity var(--feedback-time), transform var(--feedback-time) var(--settle),
+        display var(--feedback-time) allow-discrete, overlay var(--feedback-time) allow-discrete;
+    }
+    .protection-dialog[open] { opacity: 1; transform: none; }
+    .protection-dialog:not([open]) { pointer-events: none; }
+    @starting-style { .protection-dialog[open] { opacity: 0; transform: translateY(6px); } }
+  }
+}
+@keyframes reveal-nearby { from { opacity: .65; transform: translateY(3px); } }
+@keyframes clarify { from { opacity: .6; } }
+@media (prefers-reduced-motion: reduce) {
+  .primary-item, .secondary-item { transform: none !important; }
+  *, *::before, *::after, dialog::backdrop {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --night-paper: #151c19;
+    --night-surface: #202924;
+    --night-inset: #2b382f;
+    --night-line: #425248;
+    --night-deep: #111a15;
+    --night-solid: #375c49;
+    --night-ink: #e2eae2;
+    --night-muted: #b0bfb1;
+    --night-accent: #9cc5ab;
+    --night-on-accent: #f3faf3;
+    --night-warning-text: #efb29b;
+    --night-warning-surface: #402d26;
+    --paper: var(--night-paper);
+    --white: var(--night-surface);
+    --ink: var(--night-ink);
+    --green: var(--night-accent);
+    --line: var(--night-line);
+    --muted: var(--night-muted);
+    --pale: var(--night-inset);
+  }
+  .soft-button { background: var(--night-inset); }
+  .entry-save-bar { box-shadow: 0 -8px 14px var(--white); }
+  .activity-block, .activity-block:hover {
+    background: color-mix(in srgb, var(--activity-color) 22%, var(--white));
+    color: var(--ink);
+    box-shadow: inset 0 -1px 0 var(--line);
+  }
+  .hour-track {
+    background-image: linear-gradient(to right, var(--line) 1px, transparent 1px), linear-gradient(to right, var(--pale) 1px, transparent 1px);
+  }
+  .category-field button.category-selected { color: var(--ink); }
+  .selection-block { background: #96cba833; border-color: var(--green); }
+  .new-button { background: var(--night-solid); color: var(--night-on-accent); }
+  .new-button:hover, .save-button:hover { background: #436f58; }
+  .trend-day-track button { color: #23352a; }
+  .trend-grid { stroke: var(--line); }
+  dialog::backdrop { background: #07100c9e; }
+}

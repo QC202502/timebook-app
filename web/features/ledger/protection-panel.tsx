@@ -19,9 +19,10 @@ export function ProtectionPanel({ revision, busy, categories }: { revision: numb
   const [preview, setPreview] = useState<Preview | null>(null), [working, setWorking] = useState(false), [confirm, setConfirm] = useState(false)
   const [mounted, setMounted] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null), versionRequest = useRef(0)
+  const [statusError, setStatusError] = useState(false)
   async function load() {
-    try { setStatus(await request('/api/protection')) }
-    catch (e) { setStatus(null); setError((e as Error).message) }
+    try { setStatus(await request('/api/protection')); setStatusError(false) }
+    catch { setStatus(null); setStatusError(true) }
   }
   useEffect(() => { void load(); const timer = setInterval(() => void load(), 15000); return () => clearInterval(timer) }, [revision])
   useEffect(() => setMounted(true), [])
@@ -48,11 +49,13 @@ export function ProtectionPanel({ revision, busy, categories }: { revision: numb
     } catch (e) { setError((e as Error).message); setConfirm(false); setWorking(false) }
   }
   function title(r: LedgerRecord) { return `${r.date} ${clock(r.start)}–${clock(r.end)} ${activityTitle(r, categories)}` }
+  const dismiss = () => setOpen(false)
   return <>
     <button className="protection-trigger" title={status?.label || '保护状态未读取'} onClick={() => { setOpen(true); void load() }}>数据安全 <span>{status?.remoteCovered ? '已备份' : status?.localCovered ? '本机' : '待检查'}</span></button>
-    {mounted && createPortal(<><button className="protection-mobile-trigger" onClick={() => { setOpen(true); void load() }}>数据安全</button><dialog ref={dialog} className="protection-dialog" aria-label="数据安全与版本恢复" onCancel={e => { if (working) e.preventDefault(); else setOpen(false) }}>
-      <div className="protection-heading"><h2>数据安全</h2><button aria-label="关闭数据安全" disabled={working} onClick={() => setOpen(false)}>×</button></div>
-      <p className={status?.localCovered ? 'protection-state' : 'protection-warning'} role="status">{status?.label || '无法读取保护状态，请检查'}</p>
+    {mounted && createPortal(<><button className="protection-mobile-trigger" onClick={() => { setOpen(true); void load() }}>数据安全</button><dialog ref={dialog} className="protection-dialog" aria-label="数据安全与版本恢复" onCancel={e => { e.preventDefault(); if (!working) dismiss() }}>
+      <div className="protection-heading"><h2>数据安全</h2><button aria-label="关闭数据安全" disabled={working} onClick={dismiss}>×</button></div>
+      <p className={statusError || (status && !status.localCovered) ? 'protection-warning' : 'protection-state'} role="status">{status?.label || (statusError ? '暂时无法读取保护状态，请刷新重试。' : '正在读取备份状态…')}</p>
+      {statusError && <button onClick={() => void load()}>重试</button>}
       {status && <>
         <dl className="protection-facts"><div><dt>当前版本</dt><dd>第 {status.currentRevision} 版</dd></div><div><dt>本机历史版本</dt><dd>{status.versions.length}</dd></div></dl>
         {status.unresolvedArchiveFailures > 0 && <p className="protection-warning">有 {status.unresolvedArchiveFailures} 个较早版本归档失败，当前版本成功不代表历史缺口已经补回。</p>}
